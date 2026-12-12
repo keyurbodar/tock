@@ -58,6 +58,11 @@ function probe() {
       if (visible(n, row)) shown = shown === null ? b.bottom : Math.max(shown, b.bottom)
       else hidden = hidden === null ? b.bottom : Math.max(hidden, b.bottom)
     }
+    // A code block that shows is shown content: invisible text under it is measured from its bottom, not from the prose above it.
+    for (const block of row.querySelectorAll("pre, .chat-markdown-codeblock")) {
+      const b = block.getBoundingClientRect()
+      if (b.height > 0 && visible(block.firstChild ?? block, row)) shown = shown === null ? b.bottom : Math.max(shown, b.bottom)
+    }
     return hidden === null ? 0 : Math.round(Math.max(0, hidden - (shown ?? row.getBoundingClientRect().top)))
   }
   let run = null

@@ -22,6 +22,7 @@ import {
 } from "~/components/chat/SubagentThreadChrome"
 import { newWorkGroupViewState } from "~/components/chat/Timeline"
 import { channelToneName } from "~/lib/glyph"
+import { prefersReducedMotion } from "~/lib/motion"
 import { cn } from "~/lib/utils"
 import {
   isThreadWorking,
@@ -240,12 +241,13 @@ export function Transcript({
     (anchorKey: string, reveal?: DisclosureRevealTarget) => {
       const viewport = scrollRef.current ?? listRef.current?.getScrollableNode() ?? null
       if (!viewport) return
+      listRef.current?.anchorVisibleContent({ key: anchorKey })
       const dist = distanceFromBottom(viewport.scrollTop, viewport.scrollHeight, viewport.clientHeight)
-      if (dist > BOTTOM_THRESHOLD_PX) {
+      if (dist > BOTTOM_THRESHOLD_PX || !isThreadWorking(sessionId)) {
         followingRef.current = false
         setFollowing(false)
       }
-      if (isThreadWorking(sessionId) && followingRef.current) return
+      if (followingRef.current) return
       if (!reveal) return
       const escape = (val: string) =>
         typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(val) : val
@@ -275,12 +277,7 @@ export function Transcript({
             composerOverlayHeight: 0,
             anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
           })
-          if (delta > 0) {
-            scrollerEl.scrollTop = Math.min(
-              scrollerEl.scrollHeight - scrollerEl.clientHeight,
-              scrollerEl.scrollTop + delta,
-            )
-          }
+          if (delta > 0) scrollerEl.scrollBy({ top: delta, behavior: prefersReducedMotion() ? "auto" : "smooth" })
         }),
       )
     },
