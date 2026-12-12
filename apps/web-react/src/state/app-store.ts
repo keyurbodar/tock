@@ -49,6 +49,7 @@ import { isConnected, RequestError, type ConnectionPhase } from "~/backend/conne
 import { runtime } from "~/lib/runtime"
 import type { ChatStatus } from "~/lib/status"
 import { mergeSessions } from "./sessions"
+import { useWorkspaceStore } from "./workspace-store"
 import { isRequestError, unless } from "~/lib/expected"
 
 export interface Outgoing {
@@ -1316,7 +1317,10 @@ async function deliverOutgoing(item: Outgoing): Promise<"settled" | "resend"> {
     )
     markChatDirty(item.sessionId)
     settleOutgoing(item)
-    pushAppToast({ type: "error", title: "Failed to send message", description: msg })
+    // Nothing can answer until a model is connected: say so, and open the place to connect one.
+    const unconnected = Schema.is(RequestError)(err) && err.code === "model_not_connected"
+    pushAppToast({ type: "error", title: unconnected ? "Connect a model to chat" : "Failed to send message", description: msg })
+    if (unconnected) useWorkspaceStore.getState().openSettings("models")
     return "settled"
   }
 }

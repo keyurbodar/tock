@@ -21,6 +21,17 @@ describe("chat.send", () => {
     kiko.close();
   });
 
+  it("refuses a model whose provider is not connected, before accepting the message", async () => {
+    const kiko = await connect("rpc-chat-unconnected@test");
+    const threadId = newChatId();
+    expect(await kiko.fails("chat.send", { sessionId: threadId, text: "hi", operationId: "op-unconnected", model: "anthropic/claude-sonnet-4-5" })).toEqual({
+      code: "model_not_connected",
+      message: "anthropic is not connected. Connect it in Settings, under Models and providers, or pick a connected model.",
+    });
+    expect(await kiko.call("session.list")).not.toContainEqual(expect.objectContaining({ id: threadId }));
+    kiko.close();
+  });
+
   it("refuses a model it cannot parse without starting a turn", async () => {
     const kiko = await connect("rpc-chat-model@test");
     const threadId = newChatId();

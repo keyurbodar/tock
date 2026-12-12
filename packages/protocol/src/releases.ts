@@ -20,6 +20,30 @@ export interface ReleaseNote {
  */
 const RELEASE_CHANGELOG: readonly ReleaseNote[] = [
   {
+    version: "0.3.1",
+    releasedAt: "2026-12-12",
+    headline: "One address, nothing to configure",
+    summary: "Your browser talks only to app.kiko.works, and Yuki tells you when a model is missing.",
+    unwrappedTitle: "What’s new in 0.3.1",
+    highlights: [
+      {
+        title: "Only app.kiko.works",
+        detail: "Your browser never calls your backend directly, and its key stays on the server",
+        icon: "tick",
+      },
+      {
+        title: "Explore from day one",
+        detail: "Default skills load on a brand-new backend",
+        icon: "sparkles",
+      },
+      {
+        title: "Connect a model, clearly",
+        detail: "Sending without a model opens the place to connect one",
+        icon: "flash",
+      },
+    ],
+  },
+  {
     version: "0.3.0",
     releasedAt: "2026-12-11",
     headline: "Always loads, or says why",

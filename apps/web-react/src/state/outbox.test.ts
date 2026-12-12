@@ -7,7 +7,7 @@ const backend = vi.hoisted(() => ({
   connected: true,
   sends: [] as { readonly text: string; readonly operationId: string; readonly attempt: number }[],
   accepted: [] as { readonly text: string; readonly operationId: string }[],
-  answer: (_send: Send, _attempt: number): "accept" | "drop" | "refuse" => "accept",
+  answer: (_send: Send, _attempt: number): "accept" | "drop" | "refuse" | "unconnected" => "accept",
 }))
 vi.mock("~/backend/calls", () => ({
   callBackend: (tag: string, payload: Send) => {
@@ -17,6 +17,7 @@ vi.mock("~/backend/calls", () => ({
     const answer = backend.answer(payload, attempt)
     if (answer === "drop") return Promise.reject(new RequestError({ code: "disconnected", message: "The live connection dropped." }))
     if (answer === "refuse") return Promise.reject(new RequestError({ code: "forbidden", message: "Not yours" }))
+    if (answer === "unconnected") return Promise.reject(new RequestError({ code: "model_not_connected", message: "No model is connected yet." }))
     backend.accepted.push({ text: payload.text, operationId: payload.operationId })
     return Promise.resolve({ entryId: `entry-${payload.operationId}` })
   },
@@ -24,7 +25,8 @@ vi.mock("~/backend/calls", () => ({
   subscribeBackend: () => () => {},
 }))
 
-const { onConnectionPhase, sendMessage } = await import("./app-store")
+const { onConnectionPhase, sendMessage, useAppStore } = await import("./app-store")
+const { useWorkspaceStore } = await import("./workspace-store")
 
 afterEach(() => {
   backend.connected = true
@@ -76,5 +78,13 @@ describe("the outbox", () => {
     onConnectionPhase({ _tag: "Connected", generation: 2 })
     await until(() => backend.accepted.length >= 3)
     expect(backend.accepted.map((send) => send.text)).toEqual(["a", "b", "c"])
+  })
+
+  it("asks to connect a model, and opens where to connect one, when no provider can answer", async () => {
+    backend.answer = () => "unconnected"
+    await sendMessage(thread(), "hello")
+    await until(() => useAppStore.getState().lastToast?.title === "Connect a model to chat")
+    expect(useAppStore.getState().lastToast?.description).toBe("No model is connected yet.")
+    expect(useWorkspaceStore.getState()).toMatchObject({ settingsOpen: true, settingsSection: "models" })
   })
 })

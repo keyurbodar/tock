@@ -72,6 +72,7 @@ export const chatHandlers = {
     const hub = yield* StreamHub;
     const threads = yield* Threads;
     const model = yield* requestedModel(payload.model).pipe(asRpcFailure);
+    yield* ops.requireConnectedModel(model).pipe(asRpcFailure);
     const session = yield* sendSession(payload.sessionId);
     return yield* sendLock(state, session).withPermits(1)(
       Effect.gen(function* () {

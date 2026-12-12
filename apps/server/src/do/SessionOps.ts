@@ -43,6 +43,12 @@ export class InvalidModelSpec extends Schema.TaggedError<InvalidModelSpec>()("In
   message: Schema.String,
 }) {}
 
+/** A chat sent while no provider is connected: nothing could answer it. */
+export class ModelNotConnected extends Schema.TaggedError<ModelNotConnected>()("ModelNotConnected", {
+  code: Schema.Literal("model_not_connected"),
+  message: Schema.String,
+}) {}
+
 /** The model a request names, parsed and allowed for this deployment; no name is no model. */
 export const requestedModel = Effect.fn("SessionOps.requestedModel")(function* (spec: string | undefined) {
   if (!spec) return undefined;
@@ -89,6 +95,8 @@ export class SessionOps extends Context.Service<
       patch: Partial<Omit<OwnerSettings, "updatedAt">>,
     ) => Effect.Effect<OwnerSettings, InvalidModelSpec | InvalidSetting | PiError>;
     readonly listModels: (provider?: string) => Effect.Effect<ModelChoice[], PiError>;
+    /** Refuses a chat no connected provider can answer, before it is accepted (the demo model needs none). */
+    readonly requireConnectedModel: (requested: ModelSpec | undefined) => Effect.Effect<void, ModelNotConnected | PiError>;
     readonly refreshModels: (providers?: readonly string[]) => Effect.Effect<{ refreshed: boolean; errorCount: number }, PiError>;
     /** A newly connected provider becomes the default model when the current one is unset or not connected. */
     readonly adoptConnectedProvider: (providerId: string) => Effect.Effect<void, PiError>;
@@ -373,8 +381,27 @@ export const layer = Layer.effect(
         );
       });
 
+      const requireConnectedModel = Effect.fn("SessionOps.requireConnectedModel")(function* (requested: ModelSpec | undefined) {
+        const spec = requested ? `${requested.provider}/${requested.id}` : defaultModelSpec(env);
+        if (usesDemo(spec)) return;
+        yield* ready;
+        const connected = yield* connectedProviders;
+        // Without a pick, the chat runs on a connected provider's model (syncModel), so any one will do. A provider can
+        // also authenticate without a stored credential (pi's checkAuth), as the Settings list counts it.
+        if (requested ? connected.has(requested.provider) : connected.size > 0) return;
+        const provider = requested?.provider ?? parseModelSpec(spec)?.provider;
+        if (provider && (yield* pi(() => models.registry.checkAuth(provider)))) return;
+        return yield* new ModelNotConnected({
+          code: "model_not_connected",
+          message: requested
+            ? `${requested.provider} is not connected. Connect it in Settings, under Models and providers, or pick a connected model.`
+            : "No model is connected yet. Connect one in Settings, under Models and providers, to chat.",
+        });
+      });
+
       const ops = SessionOps.of({
         wake,
+        requireConnectedModel,
         prompt,
         followup: Effect.fn("SessionOps.followup")(function* (sessionId: string, note: string) {
           yield* guards.resetSlice();
