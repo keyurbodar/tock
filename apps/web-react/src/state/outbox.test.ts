@@ -85,6 +85,7 @@ describe("the outbox", () => {
     await sendMessage(thread(), "hello")
     await until(() => useAppStore.getState().lastToast?.title === "Connect a model to chat")
     expect(useAppStore.getState().lastToast?.description).toBe("No model is connected yet.")
-    expect(useWorkspaceStore.getState()).toMatchObject({ settingsOpen: true, settingsSection: "models" })
+    await until(() => useWorkspaceStore.getState().settingsOpen)
+    expect(useWorkspaceStore.getState().settingsSection).toBe("models")
   })
 })
