@@ -1,6 +1,7 @@
 import {
   BackendHealth,
   KIKO_API,
+  KIKO_GATEWAY_HEADER,
   KIKO_PROTOCOL,
   kikoWsProtocols,
   RpcProtocol,
@@ -35,7 +36,7 @@ import * as RpcClientError from "effect/rpc/RpcClientError"
 import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as Socket from "effect/socket/Socket"
 import { AuthSession, type AuthState } from "./AuthSession"
-import { BackendConfig, sameConnection } from "./BackendConfig"
+import { BackendConfig, sameConnection, throughGateway } from "./BackendConfig"
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -169,11 +170,15 @@ export const layer = Layer.effect(
 
     // ---- endpoint and checks ----------------------------------------------------------------------------------------
 
+    /** This page's own origin: a local backend, or app.kiko.works' gateway, whose session cookie stands in for the key. */
+    const sameOrigin = (): Endpoint => ({
+      origin: location.origin,
+      wsUrl: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${KIKO_API.ws()}`,
+      accessKey: Option.none(),
+    })
+
     const prepare = Effect.fn("Connection.prepare")(function* () {
-      if (!auth.enabled) {
-        const scheme = location.protocol === "https:" ? "wss" : "ws"
-        return { origin: location.origin, wsUrl: `${scheme}://${location.host}${KIKO_API.ws()}`, accessKey: Option.none() } satisfies Endpoint
-      }
+      if (!auth.enabled) return sameOrigin()
       const stored = yield* SubscriptionRef.get(config.current)
       if (Option.isNone(stored)) return yield* new ConnectionBlockedError({ reason: "no_backend" })
       const state: AuthState = yield* SubscriptionRef.get(auth.state)
@@ -182,6 +187,7 @@ export const layer = Layer.effect(
         state._tag === "SignedIn" ? Option.some(state.user.id) : state._tag === "SignedOut" ? Option.none() : auth.hintUserId
       if (Option.isNone(user)) return yield* new ConnectionBlockedError({ reason: "signed_out" })
       if (user.value !== stored.value.clerkUserId) return yield* new ConnectionBlockedError({ reason: "foreign_backend" })
+      if (throughGateway(stored.value)) return sameOrigin()
       const origin = stored.value.backendOrigin
       return {
         origin,
@@ -192,6 +198,7 @@ export const layer = Layer.effect(
 
     /** Why a backend's health is unreachable: DNS that isn't published yet, a CORS refusal, or the network. */
     const diagnose = Effect.fn("Connection.diagnose")(function* (endpoint: Endpoint) {
+      if (endpoint.origin === location.origin) return new ConnectionTransientError({ reason: "network" })
       const host = new URL(endpoint.origin).hostname
       if (!isLoopback(host)) {
         const dns = yield* http
@@ -212,6 +219,21 @@ export const layer = Layer.effect(
         : new ConnectionTransientError({ reason: "network" })
     })
 
+    /**
+     * A refusal app.kiko.works' gateway answered itself. A missing or expired session cookie is reissued by the backend
+     * sync that every sign-in runs, so it is worth retrying; the rest name the user's backend.
+     */
+    const refusedByGateway = (refusal: string, httpStatus: number) =>
+      Effect.succeed(
+        refusal === "no_session"
+          ? new ConnectionTransientError({ reason: "session_pending", httpStatus })
+          : refusal === "no_backend"
+            ? new ConnectionBlockedError({ reason: "no_backend", httpStatus })
+            : refusal === "backend_unreachable"
+              ? new ConnectionTransientError({ reason: "network", httpStatus })
+              : new ConnectionBlockedError({ reason: "unauthorized", httpStatus }),
+      )
+
     const checkHealth = Effect.fn("Connection.checkHealth")(function* (endpoint: Endpoint) {
       const sent = yield* http.get(`${endpoint.origin}${KIKO_API.health()}`).pipe(Effect.timeoutOption(HEALTH_TIMEOUT), Effect.result)
       if (sent._tag === "Failure") {
@@ -221,6 +243,8 @@ export const layer = Layer.effect(
       }
       if (Option.isNone(sent.success)) return yield* new ConnectionTransientError({ reason: "timeout" })
       const response = sent.success.value
+      const gatewayRefusal = response.headers[KIKO_GATEWAY_HEADER]
+      if (gatewayRefusal !== undefined) return yield* yield* refusedByGateway(gatewayRefusal, response.status)
       if (response.status === 503) {
         const retryAfter = Number(response.headers["retry-after"] ?? "1")
         return yield* new ConnectionTransientError({

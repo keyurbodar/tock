@@ -127,19 +127,7 @@ const backendView = Effect.fnUntraced(function* (host: JobHost, job: Job) {
   const backends = yield* Backends.Backends;
   const record = yield* backends.get(host.env.AUTH_DB, host.env.CONTROL_PLANE_MASTER_KEY, job.clerkUserId).pipe(Effect.orDie);
   if (!record) return undefined;
-  return {
-    backendOrigin: record.backendOrigin,
-    accessKey: record.accessKey,
-    cfAccountId: record.cfAccountId,
-    cfSubdomain: record.cfSubdomain,
-    workerName: record.workerName,
-    r2Enabled: record.r2Enabled,
-    maxFileBytes: record.maxFileBytes,
-    deployedVersion: record.deployedVersion,
-    latestVersion: host.env.KIKO_SERVER_VERSION,
-    updateAvailable: record.deployedVersion !== host.env.KIKO_SERVER_VERSION,
-    updatedAt: record.updatedAt,
-  } satisfies ConnectedBackend;
+  return Backends.toConnected(record, host.env.KIKO_SERVER_VERSION);
 });
 
 const currentToken = Effect.fnUntraced(function* (host: JobHost, secrets: Secrets) {

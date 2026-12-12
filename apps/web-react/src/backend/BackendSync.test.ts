@@ -56,6 +56,9 @@ const fakeControlPlane = (remote: {
     probeToken: () => Effect.die("unused"),
     deploy: () => Effect.die("unused"),
     disconnect: () => Effect.die("unused"),
+    signout: Effect.sync(() => {
+      calls.push("signout")
+    }),
   })
   return { calls, layer: Layer.succeed(ControlPlane, service) }
 }
@@ -202,7 +205,7 @@ describe("BackendSync while signed in", () => {
 })
 
 describe("BackendSync on sign-out", () => {
-  it("forgets the backend, the boot snapshot and persisted queries", async () => {
+  it("forgets the backend, the boot snapshot and persisted queries, and ends the gateway session", async () => {
     localStorage.setItem(BackendConfig.BACKEND_CONFIG_KEY, JSON.stringify(backendFor("user_1")))
     localStorage.setItem(HOT_SNAPSHOT_KEY, "{}")
     localStorage.setItem(`${PERSISTED_QUERY_PREFIX}["models"]`, "[]")
@@ -223,7 +226,7 @@ describe("BackendSync on sign-out", () => {
     expect(localStorage.getItem(HOT_SNAPSHOT_KEY)).toBeNull()
     expect(localStorage.getItem(`${PERSISTED_QUERY_PREFIX}["models"]`)).toBeNull()
     expect(localStorage.getItem("kiko.theme")).toBe("dark")
-    expect(control.calls).toEqual([])
+    expect(control.calls).toEqual(["signout"])
   })
 
   it("leaves everything alone while Clerk is still loading", async () => {

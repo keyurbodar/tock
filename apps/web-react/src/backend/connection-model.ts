@@ -44,6 +44,7 @@ const TRANSIENT_COPY: Record<TransientConnectionReason, Omit<PhaseCopy, "action"
     detail: "Cloudflare is still publishing its workers.dev name (DNS). This can take a few minutes for a new account.",
   },
   socket_closed: { title: "Reconnecting to your backend", detail: "The live connection dropped." },
+  session_pending: { title: "Confirming your sign-in", detail: "Yuki reaches your backend once your sign-in is confirmed." },
 }
 
 const BLOCKED_COPY: Record<BlockedConnectionReason, PhaseCopy> = {

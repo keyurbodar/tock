@@ -5,7 +5,14 @@ const RumMark = Schema.Literals(["html", "shell-painted", "ws-open", "first-snap
 export type RumMark = typeof RumMark.Type
 
 /** Connection failures the web app retries on its own schedule. */
-export const TransientConnectionReason = Schema.Literals(["network", "timeout", "backend_starting", "dns_pending", "socket_closed"])
+export const TransientConnectionReason = Schema.Literals([
+  "network",
+  "timeout",
+  "backend_starting",
+  "dns_pending",
+  "socket_closed",
+  "session_pending",
+])
 export type TransientConnectionReason = typeof TransientConnectionReason.Type
 
 /** Connection failures that wait for something to change: sign-in, the stored backend, an update, or the user's Retry. */

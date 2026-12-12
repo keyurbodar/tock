@@ -5,7 +5,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
 import * as SubscriptionRef from "effect/SubscriptionRef"
-import { BackendConfig, type StoredBackend } from "~/backend/BackendConfig"
+import { BackendConfig, type StoredBackend, throughGateway } from "~/backend/BackendConfig"
 import { runtime } from "./runtime"
 
 export type BackendConnectionConfig = StoredBackend
@@ -15,21 +15,30 @@ export function getBackendConfig(): BackendConnectionConfig | null {
   return Option.getOrNull(runtime.runSync(Effect.flatMap(BackendConfig, (config) => SubscriptionRef.get(config.current))))
 }
 
-/** Whether the app is talking to a cross-origin user backend (e.g. app.kiko.works -> user.workers.dev). */
+/**
+ * Whether the app is talking to a cross-origin user backend (app.kiko.works -> user.workers.dev). Through the gateway
+ * it is same-origin, and the gateway's session cookie authorizes plain links, images and frames.
+ */
 export function isCrossOriginBackend(): boolean {
   const cfg = getBackendConfig()
-  if (!cfg || typeof window === "undefined") return false
+  if (!cfg || typeof window === "undefined" || throughGateway(cfg)) return false
   return cfg.backendOrigin !== window.location.origin
 }
 
-/** Resolve any backend API path (`/api/v1/...`, `/ws`, `/p/...`) against the user's backend origin. */
+/** Resolve any backend API path (`/api/v1/...`, `/ws`, `/p/...`) against where the browser reaches the backend. */
 export function resolveBackendUrl(path: string): string {
   if (/^https?:\/\//i.test(path) || /^wss?:\/\//i.test(path)) return path
   const cfg = getBackendConfig()
-  if (cfg) {
+  if (cfg && !throughGateway(cfg)) {
     return `${cfg.backendOrigin}${path.startsWith("/") ? path : `/${path}`}`
   }
   return path
+}
+
+/** The access key a direct request carries; none through the gateway, which attaches it server-side. */
+export function backendAccessKey(): string | null {
+  const cfg = getBackendConfig()
+  return cfg && !throughGateway(cfg) ? cfg.accessKey : null
 }
 
 export class BackendFileError extends Schema.TaggedError<BackendFileError>()("BackendFileError", {
@@ -43,9 +52,9 @@ export class BackendFileError extends Schema.TaggedError<BackendFileError>()("Ba
 
 export const isBackendUnreachable = (error: unknown): boolean => Schema.is(BackendFileError)(error) && error.status === undefined
 
-/** A file from the user's backend, with the access key attached; refused answers fail with their status. */
+/** A file from the user's backend, with the access key attached when direct; refused answers fail with their status. */
 export function backendBlob(path: string, signal?: AbortSignal): Promise<Blob> {
-  const accessKey = getBackendConfig()?.accessKey
+  const accessKey = backendAccessKey()
   const request = HttpClientRequest.get(resolveBackendUrl(path))
   return runtime.runPromise(
     Effect.gen(function* () {

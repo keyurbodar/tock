@@ -114,6 +114,43 @@ describe("ConnectionSupervisor endpoint", () => {
     expect(backend.sockets.map((socket) => [socket.url, socket.protocols])).toEqual([[`ws://${location.host}/ws`, undefined]])
   })
 
+  it("dials app.kiko.works' gateway without the key once the user's route is the gateway", async () => {
+    backend.http = (url, headers) =>
+      url.origin === location.origin && url.pathname === "/api/v1/health" && headers.authorization === undefined
+        ? json(HEALTHY)
+        : new Response(null, { status: 404 })
+    await run(
+      Effect.gen(function* () {
+        const config = yield* BackendConfig.BackendConfig
+        const auth = yield* AuthSession.AuthSession
+        yield* config.set(Option.some({ ...stored(), apiRoute: "gateway" }))
+        yield* auth.publish({ _tag: "SignedIn", user: { id: "user_1", name: null, email: null } })
+        yield* phaseTag("Connected")
+      }),
+    )
+    expect(backend.sockets.map((socket) => [socket.url, socket.protocols])).toEqual([[`ws://${location.host}/ws`, undefined]])
+  })
+
+  it("waits for the gateway session a sign-in reissues, and blocks on a gateway that knows no backend", async () => {
+    const gatewayRefusing = (error: string, status: number) => () =>
+      new Response(JSON.stringify({ ok: false, error }), { status, headers: { "x-kiko-gateway": error } })
+    const phaseFor = (error: string, status: number, tag: ConnectionPhase["_tag"]) => {
+      backend.http = gatewayRefusing(error, status)
+      return run(
+        Effect.gen(function* () {
+          const config = yield* BackendConfig.BackendConfig
+          const auth = yield* AuthSession.AuthSession
+          yield* config.set(Option.some({ ...stored(), apiRoute: "gateway" }))
+          yield* auth.publish({ _tag: "SignedIn", user: { id: "user_1", name: null, email: null } })
+          return yield* phaseTag(tag)
+        }),
+      )
+    }
+    expect(await phaseFor("no_session", 401, "Backoff")).toMatchObject({ error: { reason: "session_pending", httpStatus: 401 } })
+    expect(await phaseFor("backend_unreachable", 502, "Backoff")).toMatchObject({ error: { reason: "network", httpStatus: 502 } })
+    expect(await phaseFor("no_backend", 404, "Blocked")).toMatchObject({ error: { reason: "no_backend", httpStatus: 404 } })
+  })
+
   it("blocks without a backend, signed out, or with another user's backend", async () => {
     const blocked = await run(
       Effect.gen(function* () {

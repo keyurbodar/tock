@@ -45,8 +45,14 @@ export const ControlPlaneHealth = Schema.Struct({
 })
 export type ControlPlaneHealth = typeof ControlPlaneHealth.Type
 
+/** How the browser reaches its backend: straight to its workers.dev origin, or through app.kiko.works' `/api` gateway. */
+export const ApiRoute = Schema.Literals(["direct", "gateway"])
+export type ApiRoute = typeof ApiRoute.Type
+
 export const ConnectedBackend = Schema.Struct({
   backendOrigin: Schema.String,
+  /** Absent from a control plane that predates the gateway, which only knew the direct route. */
+  apiRoute: Schema.optionalKey(ApiRoute),
   accessKey: Schema.String,
   cfAccountId: Schema.NullOr(Schema.String),
   cfSubdomain: Schema.NullOr(Schema.String),
@@ -80,4 +86,5 @@ export const CONTROL_API = {
   jobAccount: (jobId: string) => `/api/control/jobs/${encodeURIComponent(jobId)}/account`,
   jobRetry: (jobId: string) => `/api/control/jobs/${encodeURIComponent(jobId)}/retry`,
   rum: () => "/api/control/rum",
+  signout: () => "/api/control/signout",
 } as const

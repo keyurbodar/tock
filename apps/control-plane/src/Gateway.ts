@@ -1,0 +1,81 @@
+import { GatewayRefusal, KIKO_GATEWAY_HEADER } from "@kiko/protocol";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Backends from "./Backends.js";
+import type { ControlPlaneEnv } from "./env.js";
+import * as GatewaySession from "./GatewaySession.js";
+
+/** Backend paths app.kiko.works passes through to the signed-in user's own backend: all of `/api` but its own. */
+export const isGatewayPath = (pathname: string): boolean =>
+  (pathname.startsWith("/api/") && !pathname.startsWith("/api/control/")) || pathname === "/ws";
+
+/** A backend origin the gateway forwards to: a Worker on workers.dev, as every deploy creates. */
+const FORWARDABLE_ORIGIN = /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;
+
+class BackendUnreachable extends Schema.TaggedError<BackendUnreachable, { readonly brand: unique symbol }>()("BackendUnreachable", {
+  cause: Schema.Defect(),
+}) {}
+
+const refuse = (error: GatewayRefusal["error"], status: 401 | 403 | 404 | 502): Response =>
+  Response.json({ ok: false, error } satisfies GatewayRefusal, {
+    status,
+    headers: { "cache-control": "no-store", [KIKO_GATEWAY_HEADER]: error },
+  });
+
+/** The headers the backend sees: the browser's, without app.kiko.works' cookies, and with the backend's access key. */
+export const upstreamHeaders = (incoming: Headers, accessKey: string): Headers => {
+  const headers = new Headers(incoming);
+  headers.delete("cookie");
+  headers.set("authorization", `Bearer ${accessKey}`);
+  return headers;
+};
+
+/** A write or a WebSocket upgrade must come from app.kiko.works' own pages, on top of the cookie being SameSite=Strict. */
+const fromOwnPages = (request: Request, url: URL) => {
+  const reads = (request.method === "GET" || request.method === "HEAD") && request.headers.get("upgrade") === null;
+  const origin = request.headers.get("origin");
+  return reads ? origin === null || origin === url.origin : origin === url.origin;
+};
+
+/**
+ * `/api/*` and `/ws` on app.kiko.works: reads the gateway session cookie, finds that user's backend in D1 (never from
+ * the request, so this is no open proxy), attaches the backend's access key and passes the request and its answer
+ * through untouched, WebSocket upgrades included.
+ */
+export const forward = Effect.fn("Gateway.forward")(function* (request: Request, env: ControlPlaneEnv) {
+  const url = new URL(request.url);
+  if (!fromOwnPages(request, url)) return refuse("cross_origin", 403);
+  const user = yield* GatewaySession.read(request.headers, env.CONTROL_PLANE_MASTER_KEY ?? "");
+  if (Option.isNone(user) || !env.CONTROL_PLANE_MASTER_KEY) return refuse("no_session", 401);
+  const backends = yield* Backends.Backends;
+  const record = yield* backends.get(env.AUTH_DB, env.CONTROL_PLANE_MASTER_KEY, user.value);
+  if (!record || !FORWARDABLE_ORIGIN.test(record.backendOrigin)) return refuse("no_backend", 404);
+
+  const startedAt = yield* Clock.currentTimeMillis;
+  const answered = yield* Effect.tryPromise({
+    try: () =>
+      // A pass-through forwards the raw request, its streamed body and a WebSocket upgrade, which HttpClient does not model.
+      // @effect-diagnostics-next-line globalFetchInEffect:off
+      fetch(`${record.backendOrigin}${url.pathname}${url.search}`, {
+        method: request.method,
+        headers: upstreamHeaders(request.headers, record.accessKey),
+        body: request.method === "GET" || request.method === "HEAD" ? null : request.body,
+        redirect: "manual",
+      }),
+    catch: (cause) => new BackendUnreachable({ cause }),
+  }).pipe(Effect.result);
+  if (answered._tag === "Failure") {
+    yield* Effect.logWarning("gateway could not reach the backend", record.backendOrigin, answered.failure.cause);
+    return refuse("backend_unreachable", 502);
+  }
+  const response = answered.success;
+  if (response.webSocket) return response;
+  // Cloudflare's own answer when the backend's workers.dev name resolves to nothing (error 1016): the Worker is gone.
+  if (response.status === 530) return refuse("backend_unreachable", 502);
+  const passed = new Response(response.body, response);
+  passed.headers.delete("set-cookie");
+  passed.headers.append("server-timing", `gateway-upstream;dur=${(yield* Clock.currentTimeMillis) - startedAt}`);
+  return passed;
+});

@@ -84,6 +84,8 @@ export class ControlPlane extends Context.Service<
     readonly probeToken: (token: string, cfApiToken: string) => Effect.Effect<readonly CloudflareAccount[], ControlPlaneError>
     readonly deploy: (token: string, request: DeployRequest) => Effect.Effect<void, ControlPlaneError>
     readonly disconnect: (token: string) => Effect.Effect<void, ControlPlaneError>
+    /** Ends the gateway session cookie; needs no Clerk token, which sign-out has already dropped. */
+    readonly signout: Effect.Effect<void, ControlPlaneError>
   }
 >()("@kiko/web-react/backend/ControlPlane") {}
 
@@ -162,6 +164,8 @@ export const layer = Layer.effect(
       Effect.asVoid(call("deploy", authorized(HttpClientRequest.post("/api/control/cloudflare/deploy"), token, request), Answer))
     const disconnect = (token: string) => Effect.asVoid(call("disconnect", authorized(HttpClientRequest.delete("/api/control/backend"), token), Answer))
 
-    return ControlPlane.of({ health, backend, job, chooseAccount, retryJob, connect, probeToken, deploy, disconnect })
+    const signout = Effect.asVoid(call("signout", HttpClientRequest.post(CONTROL_API.signout()), Answer))
+
+    return ControlPlane.of({ health, backend, job, chooseAccount, retryJob, connect, probeToken, deploy, disconnect, signout })
   }),
 )

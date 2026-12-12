@@ -1,4 +1,4 @@
-import { CURRENT_RELEASE, isTimeZone, RumBatch, type ConnectedBackend, type ControlPlaneHealth } from "@kiko/protocol";
+import { CURRENT_RELEASE, isTimeZone, RumBatch, type ControlPlaneHealth } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -6,6 +6,8 @@ import * as Schema from "effect/Schema";
 import * as Backends from "./Backends.js";
 import * as ClerkVerifier from "./ClerkVerifier.js";
 import * as Cloudflare from "./Cloudflare.js";
+import * as Gateway from "./Gateway.js";
+import * as GatewaySession from "./GatewaySession.js";
 import type { JobAnswer } from "./ConnectJob.js";
 import { backendOriginFor, backendWorkerName, type ControlPlaneEnv } from "./env.js";
 import * as Reachability from "./Reachability.js";
@@ -25,6 +27,11 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 
 const json = (data: unknown, status = 200): Response =>
   Response.json(data, { status, headers: { "cache-control": "no-store", ...SECURITY_HEADERS } });
+
+const withCookie = (response: Response, cookie: string): Response => {
+  response.headers.append("set-cookie", cookie);
+  return response;
+};
 
 class BadRequest extends Schema.TaggedError<BadRequest, { readonly brand: unique symbol }>()("BadRequest", {
   error: Schema.String,
@@ -85,20 +92,6 @@ const sha256Hex = (text: string) =>
       b.toString(16).padStart(2, "0"),
     ).join(""),
   );
-
-const toConnected = (record: Backends.BackendRecord, latestVersion: string): ConnectedBackend => ({
-  backendOrigin: record.backendOrigin,
-  accessKey: record.accessKey,
-  cfAccountId: record.cfAccountId,
-  cfSubdomain: record.cfSubdomain,
-  workerName: record.workerName,
-  r2Enabled: record.r2Enabled,
-  maxFileBytes: record.maxFileBytes,
-  deployedVersion: record.deployedVersion,
-  latestVersion,
-  updateAvailable: record.deployedVersion !== latestVersion,
-  updatedAt: record.updatedAt,
-});
 
 const BuildMeta = Schema.Struct({ buildId: Schema.String });
 
@@ -210,11 +203,12 @@ const deploy = Effect.fn("Deploy.upgrade")(function* (request: Request, env: Con
     detail: `${record.backendOrigin} v${record.deployedVersion} r2=${record.r2Enabled} healthy=${healthy}`,
     durationMs,
   });
-  return json({ ok: true, backend: { ...toConnected(record, env.KIKO_SERVER_VERSION), healthy } });
+  return json({ ok: true, backend: { ...Backends.toConnected({ ...record, apiRoute: existing?.apiRoute ?? "direct" }, env.KIKO_SERVER_VERSION), healthy } });
 });
 
 const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: ControlPlaneEnv) {
   const url = new URL(request.url);
+  if (Gateway.isGatewayPath(url.pathname)) return yield* Gateway.forward(request, env);
   // Packaged backend bundles are read through the ASSETS binding by the deploy code and never served publicly.
   if (url.pathname.startsWith("/_bundles/") || !url.pathname.startsWith("/api/control/")) {
     return json({ ok: false, error: "not_found" }, 404);
@@ -245,6 +239,11 @@ const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: 
     return new Response(null, { status: 204, headers: SECURITY_HEADERS });
   }
 
+  // Signing out ends the gateway session even when Clerk's own session is already gone.
+  if (url.pathname === "/api/control/signout" && request.method === "POST") {
+    return withCookie(json({ ok: true }), GatewaySession.cleared);
+  }
+
   const verifier = yield* ClerkVerifier.ClerkVerifier;
   const authed = yield* verifier.verify(request, env.CLERK_JWKS_URL, env.CLERK_ISSUER).pipe(Effect.result);
   if (authed._tag === "Failure") return json({ ok: false, error: authed.failure.reason }, authed.failure.status);
@@ -253,13 +252,17 @@ const route = Effect.fn("ControlPlane.fetch")(function* (request: Request, env: 
 
   if (url.pathname === "/api/control/backend" && request.method === "GET") {
     const record = yield* backends.get(env.AUTH_DB, env.CONTROL_PLANE_MASTER_KEY, user.userId);
-    return record
-      ? json({ ok: true, connected: true, backend: toConnected(record, env.KIKO_SERVER_VERSION) })
-      : json({ ok: true, connected: false, latestVersion: env.KIKO_SERVER_VERSION });
+    if (!record || !env.CONTROL_PLANE_MASTER_KEY) {
+      return withCookie(json({ ok: true, connected: false, latestVersion: env.KIKO_SERVER_VERSION }), GatewaySession.cleared);
+    }
+    return withCookie(
+      json({ ok: true, connected: true, backend: Backends.toConnected(record, env.KIKO_SERVER_VERSION) }),
+      yield* GatewaySession.issue(user.userId, env.CONTROL_PLANE_MASTER_KEY),
+    );
   }
   if (url.pathname === "/api/control/backend" && request.method === "DELETE") {
     yield* backends.remove(env.AUTH_DB, user.userId);
-    return json({ ok: true });
+    return withCookie(json({ ok: true }), GatewaySession.cleared);
   }
 
   if (url.pathname === "/api/control/cloudflare/connect" && request.method === "POST") {

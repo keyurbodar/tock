@@ -108,6 +108,22 @@ export async function fakeOutbound(request: Request): Promise<Response> {
     }
     return Response.json({ Status: 0, Answer: [{ type: 1, data: "104.21.0.1" }] })
   }
+  // What Cloudflare answers for a workers.dev name with no Worker behind it (measured on a real deleted Worker).
+  if (url.host === "gone.fake-sub.workers.dev") return new Response("error code: 1016", { status: 530 })
+  if (url.host.endsWith(".workers.dev") && (url.pathname === "/api/v1/echo" || url.pathname.startsWith("/api/files"))) {
+    return Response.json(
+      {
+        host: url.host,
+        method: request.method,
+        path: `${url.pathname}${url.search}`,
+        authorization: request.headers.get("authorization"),
+        cookie: request.headers.get("cookie"),
+        protocols: request.headers.get("sec-websocket-protocol"),
+        body: await request.text(),
+      },
+      { headers: { "set-cookie": "backend=1; Path=/", "x-backend": "yes" } },
+    )
+  }
   if (url.host.endsWith(".workers.dev") && url.pathname === "/api/v1/health") {
     if (!state.workersDev[url.host.split(".")[0]!]) return new Response("There is nothing here yet", { status: 404 })
     if (state.unhealthyAnswers > 0) {

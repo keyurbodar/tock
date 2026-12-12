@@ -1,4 +1,4 @@
-import type { DeployFault } from "@kiko/protocol";
+import { ApiRoute, type ConnectedBackend, type DeployFault } from "@kiko/protocol";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -21,6 +21,27 @@ export interface BackendRecord {
   readonly deployedVersion: string;
   readonly updatedAt: number;
 }
+
+/** A stored backend as read back, with the route its user's browser takes to it (set in D1, never by a deploy). */
+export interface StoredBackendRecord extends BackendRecord {
+  readonly apiRoute: ApiRoute;
+}
+
+/** What the signed-in user's browser gets for their backend. */
+export const toConnected = (record: StoredBackendRecord, latestVersion: string): ConnectedBackend => ({
+  backendOrigin: record.backendOrigin,
+  apiRoute: record.apiRoute,
+  accessKey: record.accessKey,
+  cfAccountId: record.cfAccountId,
+  cfSubdomain: record.cfSubdomain,
+  workerName: record.workerName,
+  r2Enabled: record.r2Enabled,
+  maxFileBytes: record.maxFileBytes,
+  deployedVersion: record.deployedVersion,
+  latestVersion,
+  updateAvailable: record.deployedVersion !== latestVersion,
+  updatedAt: record.updatedAt,
+});
 
 /** A stored secret that cannot be read with this deployment's CONTROL_PLANE_MASTER_KEY. */
 export class SecretUnreadable extends Schema.TaggedError<SecretUnreadable, { readonly brand: unique symbol }>()(
@@ -45,6 +66,7 @@ const Row = Schema.Struct({
   max_file_bytes: Schema.Number,
   deployed_version: Schema.String,
   updated_at: Schema.Number,
+  api_route: ApiRoute,
 });
 const decodeRow = Schema.decodeUnknownEffect(Row);
 
@@ -90,7 +112,7 @@ const decrypt = Effect.fnUntraced(function* (stored: string, masterKey: string |
 export class Backends extends Context.Service<
   Backends,
   {
-    readonly get: (db: D1Database, masterKey: string | undefined, clerkUserId: string) => Effect.Effect<BackendRecord | null, SecretUnreadable>;
+    readonly get: (db: D1Database, masterKey: string | undefined, clerkUserId: string) => Effect.Effect<StoredBackendRecord | null, SecretUnreadable>;
     readonly put: (db: D1Database, masterKey: string | undefined, record: BackendRecord) => Effect.Effect<void, SecretUnreadable>;
     readonly remove: (db: D1Database, clerkUserId: string) => Effect.Effect<void>;
     readonly recordEvent: (
@@ -115,7 +137,7 @@ export const layer = Layer.succeed(
         db
           .prepare(
             `SELECT clerk_user_id, backend_origin, access_key_enc, cf_account_id, cf_subdomain, worker_name,
-                    cf_refresh_token_enc, r2_enabled, max_file_bytes, deployed_version, updated_at
+                    cf_refresh_token_enc, r2_enabled, max_file_bytes, deployed_version, updated_at, api_route
              FROM user_backends WHERE clerk_user_id = ?1`,
           )
           .bind(clerkUserId)
@@ -135,7 +157,8 @@ export const layer = Layer.succeed(
         maxFileBytes: row.max_file_bytes,
         deployedVersion: row.deployed_version,
         updatedAt: row.updated_at,
-      } satisfies BackendRecord;
+        apiRoute: row.api_route,
+      } satisfies StoredBackendRecord;
     }),
     put: Effect.fn("Backends.put")(function* (db, masterKey, record) {
       const accessKeyEnc = yield* encrypt(record.accessKey, masterKey);

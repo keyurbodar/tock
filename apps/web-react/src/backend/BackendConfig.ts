@@ -1,3 +1,4 @@
+import { ApiRoute } from "@kiko/protocol"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -9,6 +10,8 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 /** The signed-in user's backend, as the control plane hands it over and localStorage keeps it. */
 export const StoredBackend = Schema.Struct({
   backendOrigin: Schema.String,
+  /** Absent from configs saved before the gateway, which only knew the direct route. */
+  apiRoute: Schema.optionalKey(ApiRoute),
   accessKey: Schema.String,
   /** The Clerk user this backend belongs to. A config is only ever used for that user. */
   clerkUserId: Schema.String,
@@ -22,6 +25,9 @@ export const StoredBackend = Schema.Struct({
   updateAvailable: Schema.Boolean,
 })
 export type StoredBackend = typeof StoredBackend.Type
+
+/** Whether the browser reaches this backend through app.kiko.works' same-origin `/api` gateway. */
+export const throughGateway = (backend: StoredBackend): boolean => backend.apiRoute === "gateway"
 
 export const BACKEND_CONFIG_KEY = "kiko.backend.config.v1"
 
@@ -49,7 +55,10 @@ function readStoredBackend(): Option.Option<StoredBackend> {
 
 export const sameConnection = (a: Option.Option<StoredBackend>, b: Option.Option<StoredBackend>): boolean =>
   Option.isSome(a) && Option.isSome(b)
-    ? a.value.backendOrigin === b.value.backendOrigin && a.value.accessKey === b.value.accessKey && a.value.clerkUserId === b.value.clerkUserId
+    ? a.value.backendOrigin === b.value.backendOrigin &&
+      a.value.accessKey === b.value.accessKey &&
+      a.value.clerkUserId === b.value.clerkUserId &&
+      throughGateway(a.value) === throughGateway(b.value)
     : Option.isNone(a) && Option.isNone(b)
 
 export class BackendConfig extends Context.Service<

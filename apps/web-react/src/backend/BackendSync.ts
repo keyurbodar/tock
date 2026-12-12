@@ -85,6 +85,7 @@ export const layer = Layer.effect(
 
     const signedOut = Effect.gen(function* () {
       yield* config.set(Option.none())
+      yield* Effect.ignore(controlPlane.signout)
       yield* Effect.sync(() => {
         clearHotSnapshot()
         clearPersistedQueries()

@@ -53,3 +53,13 @@ export const BackendFailure = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(false), error: Schema.Literal("internal_error") }),
 ])
 export type BackendFailure = typeof BackendFailure.Type
+
+/** Response header naming a refusal that app.kiko.works' gateway answered itself, so it is never read as the backend's. */
+export const KIKO_GATEWAY_HEADER = "x-kiko-gateway"
+
+/** Refusals the gateway answers itself (`/api/v1/*` and `/ws` on app.kiko.works), each with `KIKO_GATEWAY_HEADER`. */
+export const GatewayRefusal = Schema.Struct({
+  ok: Schema.Literal(false),
+  error: Schema.Literals(["no_session", "cross_origin", "no_backend", "backend_unreachable"]),
+})
+export type GatewayRefusal = typeof GatewayRefusal.Type

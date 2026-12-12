@@ -1,7 +1,11 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlPlaneEnv } from "../src/env";
+import * as Effect from "effect/Effect";
+import * as Backends from "../src/Backends";
+import * as Gateway from "../src/Gateway";
 import worker from "../src/index";
+import { controlRuntime } from "../src/runtime";
 import { API_TOKEN } from "./fake-outbound";
 import { clerkToken, connect, control, deployEvents, driveUntil, fake, job, jobStub, migrate, parkJobs, testEnv } from "./harness";
 
@@ -475,5 +479,132 @@ describe("probing a pasted API token", () => {
     expect(await probe("not-a-token")).toMatchObject({ status: 400, body: { ok: false, fault: "user" } });
     await fake({ down: ["accounts"] });
     expect(await probe(API_TOKEN)).toMatchObject({ status: 400, body: { ok: false, fault: "transient" } });
+  });
+});
+
+describe("the /api gateway", () => {
+  const stored = (clerkUserId: string, backendOrigin: string) =>
+    controlRuntime.runPromise(
+      Effect.flatMap(Backends.Backends, (backends) =>
+        backends.put(testEnv.AUTH_DB, testEnv.CONTROL_PLANE_MASTER_KEY, {
+          clerkUserId,
+          backendOrigin,
+          accessKey: `key-of-${clerkUserId}`,
+          cfAccountId: "acc",
+          cfSubdomain: "fake-sub",
+          workerName: "yuki",
+          cfRefreshToken: null,
+          r2Enabled: false,
+          maxFileBytes: 4 * 1024 * 1024,
+          deployedVersion: "0.3.0",
+          updatedAt: 1,
+        }),
+      ),
+    );
+  /** The gateway cookie a backend sync hands the browser, as `name=value`. */
+  const sessionOf = async (user: string) => {
+    const setCookie = (await control(user, "/api/control/backend")).headers.get("set-cookie") ?? "";
+    expect(setCookie).toMatch(/^__Host-kiko_gw=[^;]+; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=604800$/);
+    return setCookie.split(";")[0]!;
+  };
+  const viaGateway = (path: string, init: RequestInit = {}) => worker.fetch(new Request(`https://app.kiko.works${path}`, init), testEnv);
+  const own = "https://app.kiko.works";
+
+  it("passes a request to the session user's backend with its access key, never the app's cookies", async () => {
+    await stored("user_gw", "https://yuki.fake-sub.workers.dev");
+    const res = await viaGateway("/api/v1/echo?page=2", {
+      method: "POST",
+      headers: { origin: own, cookie: `__client_uat=1; ${await sessionOf("user_gw")}; __session=jwt` },
+      body: "hello",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      host: "yuki.fake-sub.workers.dev",
+      method: "POST",
+      path: "/api/v1/echo?page=2",
+      authorization: "Bearer key-of-user_gw",
+      cookie: null,
+      protocols: null,
+      body: "hello",
+    });
+    expect(res.headers.get("x-backend")).toBe("yes");
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(res.headers.get("server-timing")).toMatch(/^gateway-upstream;dur=\d+$/);
+  });
+
+  it("reads the backend from the session user's record, whatever the request names", async () => {
+    await stored("user_gw_a", "https://yuki.fake-sub.workers.dev");
+    await stored("user_gw_b", "https://other.fake-sub.workers.dev");
+    const res = await viaGateway("/api/files/f1", { headers: { cookie: await sessionOf("user_gw_b"), host: "yuki.fake-sub.workers.dev" } });
+    expect(await res.json()).toMatchObject({ host: "other.fake-sub.workers.dev", path: "/api/files/f1", authorization: "Bearer key-of-user_gw_b" });
+  });
+
+  it("sends a WebSocket upgrade on with the access key in place of the app's cookies", () => {
+    const headers = Gateway.upstreamHeaders(
+      new Headers({ upgrade: "websocket", "sec-websocket-protocol": "kiko.v4", cookie: "__Host-kiko_gw=s" }),
+      "key-1",
+    );
+    expect(Object.fromEntries(headers)).toEqual({ upgrade: "websocket", "sec-websocket-protocol": "kiko.v4", authorization: "Bearer key-1" });
+  });
+
+  it("answers its own refusals, typed and marked as the gateway's", async () => {
+    await stored("user_gw_gone", "https://gone.fake-sub.workers.dev");
+    await stored("user_gw_foreign", "https://evil.example.com");
+    await stored("user_gw_ok", "https://yuki.fake-sub.workers.dev");
+    const ok = await sessionOf("user_gw_ok");
+    const [payload, signature] = ok.slice("__Host-kiko_gw=".length).split(".");
+    const forgedFor = (user: string) => `__Host-kiko_gw=${btoa(JSON.stringify({ sub: user, exp: 9e9 })).replace(/=+$/, "")}.${signature}`;
+    await stored("user_gw_none", "https://yuki.fake-sub.workers.dev");
+    const noneSession = await sessionOf("user_gw_none");
+    await control("user_gw_none", "/api/control/backend", { method: "DELETE" });
+    const refusals = [
+      await viaGateway("/api/v1/health"),
+      await viaGateway("/api/v1/health", { headers: { cookie: forgedFor("user_gw_gone") } }),
+      await viaGateway("/api/v1/health", { headers: { cookie: `__Host-kiko_gw=${payload}` } }),
+      await viaGateway("/api/files", { method: "POST", headers: { cookie: ok, origin: "https://evil.example" }, body: "x" }),
+      await viaGateway("/api/files", { method: "POST", headers: { cookie: ok }, body: "x" }),
+      await viaGateway("/ws", { headers: { cookie: ok, upgrade: "websocket" } }),
+      await viaGateway("/api/v1/health", { headers: { cookie: noneSession } }),
+      await viaGateway("/api/v1/health", { headers: { cookie: await sessionOf("user_gw_foreign") } }),
+      await viaGateway("/api/v1/health", { headers: { cookie: await sessionOf("user_gw_gone") } }),
+    ];
+    expect(
+      await Promise.all(refusals.map(async (res) => [res.status, res.headers.get("x-kiko-gateway"), ((await res.json()) as { error: string }).error])),
+    ).toEqual([
+      [401, "no_session", "no_session"],
+      [401, "no_session", "no_session"],
+      [401, "no_session", "no_session"],
+      [403, "cross_origin", "cross_origin"],
+      [403, "cross_origin", "cross_origin"],
+      [403, "cross_origin", "cross_origin"],
+      [404, "no_backend", "no_backend"],
+      [404, "no_backend", "no_backend"],
+      [502, "backend_unreachable", "backend_unreachable"],
+    ]);
+  });
+
+  it("refuses a session after it expires", async () => {
+    await stored("user_gw_exp", "https://yuki.fake-sub.workers.dev");
+    const session = await sessionOf("user_gw_exp");
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7 * 24 * 60 * 60 * 1000 + 1000);
+    expect((await viaGateway("/api/files/f1", { headers: { cookie: session } })).status).toBe(401);
+  });
+
+  it("ends the session on sign-out and on disconnect", async () => {
+    const signout = await worker.fetch(new Request("https://app.kiko.works/api/control/signout", { method: "POST" }), testEnv);
+    const disconnect = await control("user_gw_bye", "/api/control/backend", { method: "DELETE" });
+    for (const res of [signout, disconnect]) {
+      expect(res.headers.get("set-cookie")).toBe("__Host-kiko_gw=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
+    }
+  });
+
+  it("hands the browser its route with the backend, direct until the operator moves the user", async () => {
+    await stored("user_gw_route", "https://yuki.fake-sub.workers.dev");
+    const route = async () => ((await (await control("user_gw_route", "/api/control/backend")).json()) as { backend: { apiRoute: string } }).backend.apiRoute;
+    expect(await route()).toBe("direct");
+    await testEnv.AUTH_DB.prepare("UPDATE user_backends SET api_route = 'gateway' WHERE clerk_user_id = ?1").bind("user_gw_route").run();
+    expect(await route()).toBe("gateway");
+    await stored("user_gw_route", "https://yuki.fake-sub.workers.dev");
+    expect(await route()).toBe("gateway");
   });
 });
