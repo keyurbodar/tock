@@ -35,7 +35,7 @@ function step(name: string, command: ReadonlyArray<string>, cwd = ROOT): void {
 step("typecheck", ["bun", "run", "typecheck"])
 step("lint", ["bun", "run", "lint"])
 step("knip", ["bun", "run", "knip:check:files"])
-step("web tests", ["bun", "test", "apps/web-react/src"])
+step("web tests", ["bun", "run", "--cwd", "apps/web-react", "test"])
 step("package tests", ["bun", "run", "test"])
 step("web build (chunk-cycle guard)", ["bun", "run", "build"])
 step("budget", ["bun", "run", "budget"])
