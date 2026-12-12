@@ -20,6 +20,7 @@ interface FakeState {
   workersDev: Record<string, boolean>
   buckets: string[]
   deletes: number
+  clerkRotated: boolean
 }
 
 export const API_TOKEN = "cf-api-token"
@@ -42,6 +43,7 @@ const initial = (): FakeState => ({
   workersDev: {},
   buckets: [],
   deletes: 0,
+  clerkRotated: false,
 })
 
 let state = initial()
@@ -49,6 +51,9 @@ let state = initial()
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
 export const clerkPrivateJwk = JSON.stringify({ ...privateKey.export({ format: "jwk" }), kid: "test-kid", alg: "RS256" })
 const clerkPublicJwk: JsonWebKey = { ...publicKey.export({ format: "jwk" }), kid: "test-kid", alg: "RS256", use: "sig" }
+const rotated = generateKeyPairSync("rsa", { modulusLength: 2048 })
+export const clerkRotatedPrivateJwk = JSON.stringify({ ...rotated.privateKey.export({ format: "jwk" }), kid: "rotated-kid", alg: "RS256" })
+const clerkRotatedPublicJwk: JsonWebKey = { ...rotated.publicKey.export({ format: "jwk" }), kid: "rotated-kid", alg: "RS256", use: "sig" }
 
 const cf = (result: unknown, status = 200) => Response.json({ success: status < 300, result, errors: [] }, { status })
 const cfError = (code: number, message: string, status = 400) =>
@@ -72,7 +77,11 @@ export async function fakeOutbound(request: Request): Promise<Response> {
     }
     return Response.json(state)
   }
-  if (url.host === "clerk.test" && url.pathname === "/.well-known/jwks.json") return Response.json({ keys: [clerkPublicJwk] })
+  if (url.host === "clerk.test" && url.pathname === "/.well-known/jwks.json") {
+    // As slow as a real key fetch, so requests that arrive together overlap it.
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    return Response.json({ keys: state.clerkRotated ? [clerkPublicJwk, clerkRotatedPublicJwk] : [clerkPublicJwk] })
+  }
   if (url.host === "dash.cloudflare.com" && url.pathname === "/oauth2/token") {
     if (state.down.includes("oauth")) return outage()
     const form = new URLSearchParams(await request.text())

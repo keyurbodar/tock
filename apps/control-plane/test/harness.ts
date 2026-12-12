@@ -5,6 +5,7 @@ import type { ControlPlaneEnv } from "../src/env";
 export const testEnv = env as unknown as ControlPlaneEnv & {
   TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
   TEST_CLERK_PRIVATE_JWK: string;
+  TEST_CLERK_ROTATED_PRIVATE_JWK: string;
 };
 
 export const migrate = () => applyD1Migrations(testEnv.AUTH_DB, testEnv.TEST_MIGRATIONS);
@@ -12,8 +13,8 @@ export const migrate = () => applyD1Migrations(testEnv.AUTH_DB, testEnv.TEST_MIG
 const b64url = (bytes: Uint8Array | string) =>
   btoa(typeof bytes === "string" ? bytes : String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-async function clerkToken(sub: string): Promise<string> {
-  const jwk = JSON.parse(testEnv.TEST_CLERK_PRIVATE_JWK) as JsonWebKey & { kid: string };
+export async function clerkToken(sub: string, privateJwk = testEnv.TEST_CLERK_PRIVATE_JWK): Promise<string> {
+  const jwk = JSON.parse(privateJwk) as JsonWebKey & { kid: string };
   const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
   const now = Math.floor(Date.now() / 1000);
   const input = `${b64url(JSON.stringify({ alg: "RS256", typ: "JWT", kid: jwk.kid }))}.${b64url(

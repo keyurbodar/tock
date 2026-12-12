@@ -3,9 +3,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { ControlPlaneEnv } from "../src/env";
 import worker from "../src/index";
 import { API_TOKEN } from "./fake-outbound";
-import { connect, control, deployEvents, driveUntil, fake, job, jobStub, migrate, parkJobs, testEnv } from "./harness";
+import { clerkToken, connect, control, deployEvents, driveUntil, fake, job, jobStub, migrate, parkJobs, testEnv } from "./harness";
 
 beforeAll(migrate);
+
+const backendAs = (token: string) =>
+  worker.fetch(new Request("https://app.kiko.works/api/control/backend", { headers: { authorization: `Bearer ${token}` } }), testEnv);
 
 beforeEach(async () => {
   await fake({ reset: true });
@@ -92,6 +95,29 @@ describe("C5 connect job", () => {
     const res = await worker.fetch(new Request("https://app.kiko.works/api/control/backend"), testEnv);
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ ok: false, error: "missing_clerk_token" });
+  });
+
+  it("refuses a token Clerk did not sign", async () => {
+    const { privateKey } = (await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    )) as CryptoKeyPair;
+    const forged = JSON.stringify({ ...(await crypto.subtle.exportKey("jwk", privateKey)), kid: "test-kid" });
+    const res = await backendAs(await clerkToken("user_forged", forged));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ ok: false, error: "invalid_clerk_token" });
+  });
+
+  it("accepts a key Clerk rotated in once the unknown-key cooldown has passed", async () => {
+    const startsAt = Date.now() + 2 * 60 * 60 * 1000;
+    const now = vi.spyOn(Date, "now").mockReturnValue(startsAt);
+    expect((await backendAs(await clerkToken("user_rotation"))).status).toBe(200);
+    await fake({ clerkRotated: true });
+    now.mockReturnValue(startsAt + 1_000);
+    expect((await backendAs(await clerkToken("user_rotation", testEnv.TEST_CLERK_ROTATED_PRIVATE_JWK))).status).toBe(401);
+    now.mockReturnValue(startsAt + 31_000);
+    expect((await backendAs(await clerkToken("user_rotation", testEnv.TEST_CLERK_ROTATED_PRIVATE_JWK))).status).toBe(200);
   });
 
   it("accepts a RUM batch without auth and refuses malformed ones", async () => {
